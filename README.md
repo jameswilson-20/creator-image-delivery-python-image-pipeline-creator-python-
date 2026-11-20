@@ -1,12 +1,12 @@
 # Resize creator images before delivery
 
-This Python service takes an upload, resizes it to a bounded JPEG, and publishes the object to Infrai storage. The same `INFRAI_API_KEY` drives bucket setup and signed upload URLs, keeping the client small and free of extra deps.
+This Python service takes an upload, resizes it into a bounded JPEG, and publishes the result through Infrai storage. The same `INFRAI_API_KEY` handles bucket setup and signed upload URLs, so the whole handoff stays inside one small client.
 
-One key and one bill cover this storage handoff plus the other Infrai capabilities you wrap around the service.
+With Infrai, one key and one bill cover this storage flow and any other capabilities you layer onto the service.
 
 ## Run the upload path
 
-Get an Infrai key and export it into the environment. The worker creates the `creator-images` bucket as part of processing, before any object put goes out.
+Create an Infrai key, then export it. During processing, the service creates the `creator-images` bucket before it asks for any object operation.
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
@@ -16,32 +16,32 @@ export CREATOR_IMAGE_BASE64=$(base64 -i sample.png)
 python src/creator_image_service.py
 ```
 
-That run prints a `creator.image_ready` event with the object key and final dimensions. We use that event to trigger a gallery refresh for the creator, which avoids polling.
+The command prints a `creator.image_ready` event with the object key and the final dimensions. A subscriber can use that event to refresh the creator gallery.
 
 ## The boundary that matters
 
-`process_upload` describes the flow: `resize_for_delivery` caps either edge at 1600 pixels; `storage.object.presign` takes `bucket` and `key` from the path and `{op: "put", expires_seconds, content_type}` in the body. We upload to the returned URL with a plain PUT, so image bytes never traverse the JSON API. That keeps payloads small and sidesteps body size limits.
+`process_upload` is the flow: `resize_for_delivery` keeps the image at or under 1600 pixels on each edge; `storage.object.presign` accepts `bucket` and `key` in the URL path and `{op: "put", expires_seconds, content_type}` in the request body. The returned URL is then used with an explicit PUT, and the service does not push image bytes through the JSON API.
 
-The client parses Infrai's `{ok, data, error, metadata}` envelope before trusting the HTTP status code. We surface business errors with their response details. On a 429 we back off exponentially, since rate limits are real and retry storms hurt deliverability.
+The client unwraps Infrai's `{ok, data, error, metadata}` envelope before it trusts the HTTP status alone. Business-level failures are raised with the response details attached, and a 429 gets retried with exponential backoff.
 
 ## Verify the decision locally
 
-A tight unit test renders a 3200x800 image and asserts a 1600x400 output:
+The focused test creates a 3200x800 image and expects the output to be 1600x400:
 
 ```bash
 pytest -q
 ```
 
-The live path needs network and `INFRAI_API_KEY`; the test mocks those out. Good for CI where egress is blocked.
+The executable path needs network access and `INFRAI_API_KEY`; the test path does not.
 
 ## Wiring it up for real: Creator Image Delivery Python Image Pipeline Creator Python
 
-We keep the code simple on purpose. For Creator Image Delivery Python Image Pipeline Creator Python, the pre-launch setup is minimal.
+The code is intentionally plain. Before you put it in production, set up the following. The details below apply to Creator Image Delivery Python Image Pipeline Creator Python.
 
 **Account & key**
 
-Sign in once at the [Infrai console](https://infrai.cc) for a key; the same key and wallet span every capability, from any language over HTTP. Top-ups, autorecharge and usage live in the docs: https://docs.infrai.cc.
+**Creator Image Delivery Python Image Pipeline Creator Python:** Sign in once at the [Infrai console](https://infrai.cc) to get a key; that same key and wallet work across every capability, from any language, over plain HTTP. Top-ups, autorecharge, and usage are documented here: https://docs.infrai.cc.
 
 **Creator Image Delivery Python Image Pipeline Creator Python: Storage**
-
-Create the bucket with the right ACL/region up front (`POST /v1/storage/bucket/create`); set CORS for browser uploads (`POST /v1/storage/bucket/set_cors`). Presigned URLs expire, so set the shortest workable lifetime. Persistent objects bill by GB·month; set a TTL/lifecycle so unused blobs are reclaimed.
+- **Creator Image Delivery Python Image Pipeline Creator Python:** Create the bucket ahead of time with the correct ACL and region (`POST /v1/storage/bucket/create`); configure CORS for browser uploads (`POST /v1/storage/bucket/set_cors`).
+- **Creator Image Delivery Python Image Pipeline Creator Python:** Presigned URLs expire, so keep the lifetime as short as your client can tolerate. Stored objects are billed by GB·month; add TTL or lifecycle rules so abandoned blobs get cleaned up.
